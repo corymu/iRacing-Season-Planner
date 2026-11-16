@@ -12,6 +12,8 @@ function normalize(v) {
   for (const k of ["cars", "series", "tracks"]) { v.prefs[k] = v.prefs[k] || {}; for (const t of ["preferred", "ok"]) v.prefs[k][t] = v.prefs[k][t] || []; }
   v.prefs.settings = Object.assign({ categories: [], license: "C", max_minutes: 120, coverage_classes: [], first_week: 0, exclude_series_keywords: [], exclude_car_keywords: [] }, v.prefs.settings);
   v.prefs.weights = Object.assign({ car: 4, series: 2, track: 1 }, v.prefs.weights);
+  const st = v.prefs.settings;
+  st.licenses = Object.assign(Object.fromEntries([...new Set(D.rows.map(r => r[0]))].map(c => [c, st.license])), st.licenses);
   return v;
 }
 function load() { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && v.prefs && v.owned) return normalize(v); } catch (e) {} return normalize({ owned: clone(D.owned), prefs: clone(D.prefs) }); }
@@ -20,7 +22,8 @@ let S = load();
 const F = { q: "", cls: [], cats: [], week: 0, liked: false, mode: "garage" };
 const CATCOL = { "Sports Car": "#ffb020", "Formula Car": "#2fd4c4", "Oval": "#ff6b6b", "Dirt Oval": "#c98f5e", "Dirt Road": "#9bd34a", "Unranked": "#8b97a4" };
 const catColor = c => CATCOL[c] || "#8b97a4";
-let view = "calendar";
+let view = "calendar", LIC_OPEN = false;
+const licOf = cat => S.prefs.settings.licenses[cat] || S.prefs.settings.license;
 
 /* ---------- data ---------- */
 const R = D.rows.map(a => { const r = Object.fromEntries(D.cols.map((c, i) => [c, a[i]])); r.base = r.track.split(" - ")[0].trim(); return r; });
@@ -75,9 +78,8 @@ function compute() {
   badCar = st.exclude_car_keywords.map(k => k.toLowerCase());
   const badSeries = st.exclude_series_keywords.map(k => k.toLowerCase());
   first = st.first_week || CUR;
-  const lic = CLASSES.indexOf(st.license);
   const pool = R.filter(r => st.categories.includes(r.cat) && r.wk >= first && r.wk <= 12
-    && !(CLASSES.includes(r.cls) && CLASSES.indexOf(r.cls) > lic)
+    && !(CLASSES.includes(r.cls) && CLASSES.indexOf(r.cls) > CLASSES.indexOf(licOf(r.cat)))
     && !(r.mins != null && r.mins > st.max_minutes)
     && !badSeries.some(k => r.series.toLowerCase().includes(k)));
   items = pool.map((r, id) => {
@@ -141,6 +143,22 @@ function buyList(steps = 8) {
     (best.kind === "Car" ? candCars : candTracks).delete(best.x);
   }
   return out;
+}
+
+/* ---------- licenses (one per category) ---------- */
+const licCats = () => S.prefs.settings.categories.filter(c => c !== "Unranked");
+const maxLic = () => CLASSES[Math.max(0, ...licCats().map(c => CLASSES.indexOf(licOf(c))))];
+function licSummary() { const u = [...new Set(licCats().map(licOf))]; return u.length === 1 ? u[0] : u.length ? "Mixed" : S.prefs.settings.license; }
+function licRows(pre) {
+  return licCats().map((c, i) => `<label class="licrow" for="${pre}${i}"><i style="background:${catColor(c)}"></i><span>${esc(c)}</span>
+    <select id="${pre}${i}" data-fk="${pre}${i}" data-lic="${esc(c)}">${[...CLASSES].map(k => `<option ${k === licOf(c) ? "selected" : ""}>${k}</option>`).join("")}</select></label>`).join("");
+}
+function licPop() {
+  return `<div class="lic-wrap"><button class="sel" data-fk="licBtn" data-lic-toggle aria-expanded="${LIC_OPEN}" aria-controls="licpop" title="License class per category"><span class="k">License</span><span class="v">${esc(licSummary())}</span></button>
+    <div class="lic-pop" id="licpop" role="group" aria-label="License per category" ${LIC_OPEN ? "" : "hidden"}>
+      <p class="hint" style="margin:0 0 8px">iRacing gives you a separate license for each category.</p>
+      <label class="licrow all" for="licAll"><i></i><span>All categories</span><select id="licAll" data-fk="licAll" data-lic-all><option value="">Set all…</option>${[...CLASSES].map(k => `<option>${k}</option>`).join("")}</select></label>
+      ${licRows("lic")}</div></div>`;
 }
 
 /* ---------- render helpers ---------- */
@@ -213,7 +231,7 @@ function calendarView() {
   <div class="filters">
     <div class="sflabel"><label class="lbl" for="q">Search</label><input class="search" id="q" type="search" placeholder="Series, track or car" value="${esc(F.q)}"></div>
     <div class="chipset" role="group" aria-label="Category">${S.prefs.settings.categories.map(c => `<button class="fc cat" style="--c:${catColor(c)}" data-fk="cat${esc(c)}" data-cat="${esc(c)}" aria-pressed="${F.cats.includes(c)}"><i></i>${esc(c)} <span>${items.filter(r => r.cat === c && (F.mode === "all" || r.runnable)).length}</span></button>`).join("")}</div>
-    <div class="chipset" role="group" aria-label="Class">${[...CLASSES].filter(c => CLASSES.indexOf(c) <= CLASSES.indexOf(st.license)).map(c => `<button class="fc" data-fk="cls${c}" data-cls="${c}" aria-pressed="${F.cls.includes(c)}">${c}</button>`).join("")}</div>
+    <div class="chipset" role="group" aria-label="Class">${[...CLASSES].filter(c => CLASSES.indexOf(c) <= CLASSES.indexOf(maxLic())).map(c => `<button class="fc" data-fk="cls${c}" data-cls="${c}" aria-pressed="${F.cls.includes(c)}">${c}</button>`).join("")}</div>
     <button class="fc" data-fk="liked" data-liked aria-pressed="${F.liked}">Liked only</button>
     <div class="seg" role="group" aria-label="Which races"><button data-fk="m1" data-mode="garage" aria-pressed="${F.mode === "garage"}">My garage</button><button data-fk="m2" data-mode="all" aria-pressed="${F.mode === "all"}">All eligible</button></div>
     <div class="legend"><span><i style="background:var(--g)"></i>2+ preferred</span><span><i style="background:var(--b)"></i>1 preferred</span><span><i style="background:var(--line)"></i>runnable</span></div>
@@ -321,7 +339,7 @@ function settingsView() {
   const tastes = (kind, title) => `<div class="card"><h2>${title}</h2>${editor(`p:${kind}:preferred`, "Preferred", kind, "var(--g)")}${editor(`p:${kind}:ok`, "OK", kind, "var(--b)")}</div>`;
   return `<h1>Settings</h1><p class="sub">Everything the calendar scores against. Changes apply instantly and stay in this browser.</p>
   <div class="card"><h2>Racer profile</h2><div class="fields">
-    <div class="field"><label for="lic">License</label><select id="lic" data-set="license">${[...CLASSES].map(c => `<option ${c === st.license ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+    <div class="field" style="grid-column:1/-1"><span class="lab">License per category</span><div class="licgrid">${licRows("slic")}</div></div>
     <div class="field"><label for="mm">Max minutes</label><input id="mm" type="number" min="0" data-set="max_minutes" value="${st.max_minutes}"></div>
     <div class="field"><label for="fw">First week (0 = this week)</label><input id="fw" type="number" min="0" max="12" data-set="first_week" value="${st.first_week}"></div>
     <div class="field"><label for="wc">Weight · car</label><input id="wc" type="number" min="0" data-w="car" value="${w.car}"></div>
@@ -362,7 +380,7 @@ function download(name, text) { const a = document.createElement("a"); a.href = 
 function tomlPrefs() {
   const s = S.prefs.settings, p = S.prefs, w = p.weights;
   const sec = k => `[${k}]\npreferred = ${arr(p[k].preferred)}\nok = ${arr(p[k].ok)}\n`;
-  return `[settings]\ncategories = ${arr(s.categories)}\nlicense = ${q(s.license)}\nmax_minutes = ${s.max_minutes}\ncoverage_classes = ${arr(s.coverage_classes)}\nfirst_week = ${s.first_week}\nexclude_series_keywords = ${arr(s.exclude_series_keywords)}\nexclude_car_keywords = ${arr(s.exclude_car_keywords)}\n\n[weights]\ncar = ${w.car}\nseries = ${w.series}\ntrack = ${w.track}\n\n${sec("cars")}\n${sec("series")}\n${sec("tracks")}`;
+  return `[settings]\ncategories = ${arr(s.categories)}\nlicense = ${q(maxLic())}\nmax_minutes = ${s.max_minutes}\ncoverage_classes = ${arr(s.coverage_classes)}\nfirst_week = ${s.first_week}\nexclude_series_keywords = ${arr(s.exclude_series_keywords)}\nexclude_car_keywords = ${arr(s.exclude_car_keywords)}\n\n[licenses]\n${licCats().map(c => `${q(c)} = ${q(licOf(c))}`).join("\n")}\n\n[weights]\ncar = ${w.car}\nseries = ${w.series}\ntrack = ${w.track}\n\n${sec("cars")}\n${sec("series")}\n${sec("tracks")}`;
 }
 const tomlOwned = () => `cars = [\n${S.owned.cars.map(c => "    " + q(c) + ",").join("\n")}\n]\n\ntracks = [\n${S.owned.tracks.map(c => "    " + q(c) + ",").join("\n")}\n]\n`;
 
@@ -375,7 +393,7 @@ function render() {
   const st = S.prefs.settings, fw = st.first_week || CUR;
   $("#season").innerHTML = `<span class="sn">${esc(D.season)}</span>
     <label class="sel hot"><span class="k">Week</span><span class="v">${fw}${fw === CUR ? " · now" : ""}</span><select data-fk="topWeek" data-topweek aria-label="Start week">${Array.from({ length: 12 }, (_, i) => i + 1).map(w => `<option value="${w}" ${w === fw ? "selected" : ""}>${w}${w === CUR ? " · now" : ""}</option>`).join("")}</select></label>
-    <label class="sel"><span class="k">License</span><span class="v">${esc(st.license)}</span><select data-fk="topLic" data-set="license" aria-label="License class">${[...CLASSES].map(c => `<option ${c === st.license ? "selected" : ""}>${c}</option>`).join("")}</select></label>`;
+    ${licPop()}`;
   $("#app").innerHTML = view === "settings" ? settingsView() : view === "buy" ? buyView() : view === "garage" ? garageView() : view === "coverage" ? coverageView() : calendarView();
   const n = $("#calwrap"); if (n && pos) { n.scrollLeft = pos[0]; n.scrollTop = pos[1]; }
   window.scrollTo(0, sy);
@@ -385,6 +403,8 @@ function changed() { save(); compute(); render(); }
 function addTo(key, val) { val = val.trim(); if (!val) return; const a = listRef(key); if (!a.some(x => x.toLowerCase() === val.toLowerCase())) a.push(val); changed(); }
 
 document.addEventListener("click", e => {
+  if (e.target.closest("[data-lic-toggle]")) { LIC_OPEN = !LIC_OPEN; render(); return; }
+  if (LIC_OPEN && !e.target.closest(".lic-wrap")) { LIC_OPEN = false; render(); }
   const t = e.target.closest("button,[data-open]"); if (!t) { if (e.target.id === "scrim") closeDrawer(); return; }
   const d = t.dataset;
   if (d.tab) { view = d.tab; location.hash = d.tab; render(); window.scrollTo(0, 0); }
@@ -416,12 +436,15 @@ document.addEventListener("change", e => {
   const t = e.target, d = t.dataset;
   if (d.own != null) { const it = GI[G.kind][+d.own]; setOwn(G.kind, it.name, t.checked); gRefresh(); return; }
   if (d.add != null) { addTo(d.add, t.value); return; }
+  if (d.lic != null) { const st = S.prefs.settings; st.licenses[d.lic] = t.value; st.license = maxLic(); F.cls = F.cls.filter(c => CLASSES.indexOf(c) <= CLASSES.indexOf(maxLic())); changed(); return; }
+  if (d.licAll != null) { if (!t.value) return; const st = S.prefs.settings; licCats().forEach(c => st.licenses[c] = t.value); st.license = maxLic(); F.cls = F.cls.filter(c => CLASSES.indexOf(c) <= CLASSES.indexOf(maxLic())); changed(); return; }
   if (d.topweek != null) { S.prefs.settings.first_week = +t.value === CUR ? 0 : +t.value; F.week = 0; changed(); }
   else if (d.set) { const v = t.type === "number" ? Math.max(0, parseInt(t.value, 10) || 0) : t.value; S.prefs.settings[d.set] = v; if (d.set === "license") F.cls = F.cls.filter(c => CLASSES.indexOf(c) <= CLASSES.indexOf(v)); changed(); }
   else if (d.w) { S.prefs.weights[d.w] = Math.max(0, parseFloat(t.value) || 0); changed(); }
   else if (d.chk) { const a = S.prefs.settings[d.chk]; const i = a.indexOf(t.value); if (t.checked && i < 0) a.push(t.value); if (!t.checked && i >= 0) a.splice(i, 1); changed(); }
 });
 document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && LIC_OPEN) { LIC_OPEN = false; render(); const b = $("[data-lic-toggle]"); if (b) b.focus(); return; }
   if (e.key === "Escape" && !$("#drawer").hidden) closeDrawer();
   if (e.key === "Enter" && e.target.dataset && e.target.dataset.add != null) { e.preventDefault(); addTo(e.target.dataset.add, e.target.value); }
 });
