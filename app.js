@@ -1,5 +1,5 @@
 (() => {
-const D = window.DATA, KEY = "irsp.v1", CLASSES = "RDCBAP", WEEK = 7 * 864e5;
+const D = window.DATA, KEY = "irsp.v1", CLASSES = "RDCBAP", STEP = (D.step || 7) * 864e5, N = D.slots || 12, DAYS = D.step === 1, UNIT = DAYS ? "Day" : "Week"; // DAYS: 13th-week data, columns are days
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -29,9 +29,9 @@ const licOf = cat => S.prefs.settings.licenses[cat] || S.prefs.settings.license;
 const R = D.rows.map(a => { const r = Object.fromEntries(D.cols.map((c, i) => [c, a[i]])); r.base = r.track.split(" - ")[0].trim(); return r; });
 const CATS = [...new Set(R.map(r => r.cat))].sort();
 const U = { cars: [...new Set(R.flatMap(r => r.cars))].sort(), tracks: [...new Set(R.map(r => r.base))].sort(), series: [...new Set(R.map(r => r.series))].sort() };
-const START = Date.parse(R[0].date) - WEEK * (R[0].wk - 1);
-const CUR = Math.max(1, Math.min(12, Math.floor((Date.now() - START) / WEEK) + 1));
-const dateOf = wk => { const d = new Date(START + WEEK * (wk - 1)); return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }); };
+const START = Date.parse(R[0].date) - STEP * (R[0].wk - 1);
+const CUR = Math.max(1, Math.min(N, Math.floor((Date.now() - START) / STEP) + 1));
+const dateOf = wk => { const d = new Date(START + STEP * (wk - 1)); return d.toLocaleDateString("en-US", { ...(DAYS && { weekday: "short" }), month: "short", day: "numeric", timeZone: "UTC" }); };
 
 /* ---------- matching (same three tiers as plan_races.py) ---------- */
 const tokens = s => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
@@ -77,8 +77,8 @@ function compute() {
   myCars = new Set([...resolve(S.owned.cars, U.cars), ...INC.cars]); myTracks = new Set([...resolve(S.owned.tracks, U.tracks), ...INC.tracks]);
   badCar = st.exclude_car_keywords.map(k => k.toLowerCase());
   const badSeries = st.exclude_series_keywords.map(k => k.toLowerCase());
-  first = st.first_week || CUR;
-  const pool = R.filter(r => st.categories.includes(r.cat) && r.wk >= first && r.wk <= 12
+  first = (st.first_week <= N && st.first_week) || CUR; // a saved week 9 means nothing in day mode
+  const pool = R.filter(r => st.categories.includes(r.cat) && r.wk >= first && r.wk <= N
     && !(CLASSES.includes(r.cls) && CLASSES.indexOf(r.cls) > CLASSES.indexOf(licOf(r.cat)))
     && !(r.mins != null && r.mins > st.max_minutes)
     && !badSeries.some(k => r.series.toLowerCase().includes(k)));
@@ -91,7 +91,7 @@ function compute() {
 }
 function coverage() {
   const want = S.prefs.settings.coverage_classes, out = [];
-  for (let wk = first; wk <= 12; wk++) {
+  for (let wk = first; wk <= N; wk++) {
     const mine = items.filter(r => r.wk === wk && r.runnable);
     const cov = mine.filter(r => want.includes(r.cls));
     const liked = mine.filter(r => r.score > 0).sort((a, b) => b.score - a.score);
@@ -178,21 +178,21 @@ function cellHTML(r) {
   const car = r.runnable ? r.mine.join(", ") : r.cars[0] + (r.cars.length > 1 ? ` +${r.cars.length - 1}` : "");
   const lay = layout(r);
   const need = r.runnable ? "" : `<span class="need">${!r.trackOk && !r.mine.length ? "need car + track" : !r.trackOk ? "need track" : "need car"}</span>`;
-  return `<button class="cell ${tierCls(r)} ${r.runnable ? "" : "locked"}" data-open="${r.id}" aria-label="${esc(r.series)}, week ${r.wk}: ${esc(car)} at ${esc(r.track)}">
+  return `<button class="cell ${tierCls(r)} ${r.runnable ? "" : "locked"}" data-open="${r.id}" aria-label="${esc(r.series)}, ${UNIT.toLowerCase()} ${r.wk}: ${esc(car)} at ${esc(r.track)}">
     <span class="car">${esc(car)}</span>
     <span class="trk">${esc(r.base)}${lay ? ` <em>· ${esc(lay)}</em>` : ""}</span>
     <span class="meta">${esc(r.len)} <span class="cls ${r.cls}">${r.cls}</span>${need}${r.runnable ? `<span class="sc">${r.score}</span>` : ""}</span></button>`;
 }
 
 function calGrid(rows) {
-  const weeks = []; for (let w = first; w <= 12; w++) if (!F.week || w === F.week) weeks.push(w);
+  const weeks = []; for (let w = first; w <= N; w++) if (!F.week || w === F.week) weeks.push(w);
   const by = new Map();
   for (const r of rows) { if (!by.has(r.series)) by.set(r.series, []); by.get(r.series).push(r); }
   const catOrder = c => { const i = S.prefs.settings.categories.indexOf(c); return i < 0 ? 99 : i; };
   const order = [...by.keys()].sort((a, b) => catOrder(by.get(a)[0].cat) - catOrder(by.get(b)[0].cat) || Math.max(...by.get(b).map(r => r.score)) - Math.max(...by.get(a).map(r => r.score)) || a.localeCompare(b));
   if (!order.length) return `<div class="none empty-state"><div>No races match these filters.<br><button class="btn" data-clear>Clear filters</button></div></div>`;
   let h = `<div class="cal ${weeks.length === 1 ? "one" : ""}" style="--n:${weeks.length}"><div class="corner lbl">Series · ${order.length}</div>`;
-  for (const w of weeks) h += `<button class="ch ${w === CUR ? "now" : ""}" data-week="${F.week ? 0 : w}" title="${F.week ? "Back to all weeks" : "Show only week " + w}" aria-label="${F.week ? "Back to all weeks" : "Show only week " + w}"><b>WK ${w}</b>${dateOf(w)}${w === CUR ? ' <span class="pill hot">now</span>' : ""}<span class="go">${F.week ? "← all weeks" : "focus →"}</span></button>`;
+  for (const w of weeks) h += `<button class="ch ${w === CUR ? "now" : ""}" data-week="${F.week ? 0 : w}" title="${F.week ? "Back to all " + UNIT.toLowerCase() + "s" : "Show only " + UNIT.toLowerCase() + " " + w}" aria-label="${F.week ? "Back to all " + UNIT.toLowerCase() + "s" : "Show only " + UNIT.toLowerCase() + " " + w}"><b>${DAYS ? "DAY" : "WK"} ${w}</b>${dateOf(w)}${w === CUR ? ' <span class="pill hot">now</span>' : ""}<span class="go">${F.week ? "← all ${UNIT.toLowerCase()}s" : "focus →"}</span></button>`;
   let lastCat = null;
   for (const s of order) {
     const list = by.get(s), [name, sponsor] = splitSeries(s), cat = list[0].cat, col = catColor(cat);
@@ -218,15 +218,15 @@ function stats() {
   const run = items.filter(r => r.runnable), cov = coverage();
   const miss = cov.filter(w => w.missing).length;
   return `<div class="stats">
-    <div class="stat"><b>${run.length}</b><span>races you can run, week ${first}–12</span></div>
+    <div class="stat"><b>${run.length}</b><span>races you can run, ${UNIT.toLowerCase()} ${first}–${N}</span></div>
     <div class="stat"><b>${run.filter(r => r.score > 0).length}</b><span>in cars, series or tracks you like</span></div>
-    <div class="stat ${miss ? "warn" : ""}"><b>${miss}</b><span>weeks with no ${esc(S.prefs.settings.coverage_classes.join("/") || "class")} race</span></div>
+    <div class="stat ${miss ? "warn" : ""}"><b>${miss}</b><span>${UNIT.toLowerCase()}s with no ${esc(S.prefs.settings.coverage_classes.join("/") || "class")} race</span></div>
     <div class="stat"><b>${myCars.size}<small style="color:var(--dim)"> / </small>${myTracks.size}</b><span>cars / tracks owned that this season uses</span></div></div>`;
 }
 
 function calendarView() {
   const st = S.prefs.settings;
-  return `<h1>Racing calendar</h1><p class="sub">Every week of ${esc(D.season)} you can race, one row per series. Click a race for the full picture.</p>
+  return `<h1>Racing calendar</h1><p class="sub">Every ${UNIT.toLowerCase()} of ${esc(D.season)} you can race, one row per series. Click a race for the full picture.</p>
   ${hint()}${stats()}
   <div class="filters">
     <div class="sflabel"><label class="lbl" for="q">Search</label><input class="search" id="q" type="search" placeholder="Series, track or car" value="${esc(F.q)}"></div>
@@ -242,7 +242,7 @@ function calendarView() {
 function coverageView() {
   const cov = coverage();
   return `<h1>Weekly coverage</h1><p class="sub">Each remaining week with the races you like and can run, best first. Weeks with no ${esc(S.prefs.settings.coverage_classes.join("/"))} race show the cheapest single purchase that fixes them.</p>
-  <div class="weeks">${cov.map(w => `<section class="week ${w.missing ? "miss" : ""}"><div class="wh"><b>WK ${w.wk}</b><span>${dateOf(w.wk)}${w.wk === CUR ? " · this week" : ""}</span>
+  <div class="weeks">${cov.map(w => `<section class="week ${w.missing ? "miss" : ""}"><div class="wh"><b>${DAYS ? "DAY" : "WK"} ${w.wk}</b><span>${dateOf(w.wk)}${w.wk === CUR ? " · this week" : ""}</span>
     <span class="pill ${w.missing ? "bad" : w.status === "OK" ? "ok" : "warn"}">${esc(w.status)}</span></div>
     ${w.missing ? `<div class="fix"><b>Fix:</b> ${esc(w.fix)}</div>` : ""}
     ${w.races.length ? w.races.map(r => `<button class="rrow" data-open="${r.id}"><span class="n">${r.score}</span><span>${esc(r.series)}<br><small>Class ${r.cls}</small></span><span>${esc(r.track)}</span><span>${esc(r.len)}</span><span>${esc(r.mine.join(", "))}</span></button>`).join("") : `<div class="none">No liked race you can run this week.</div>`}</section>`).join("")}</div>`;
@@ -341,7 +341,7 @@ function settingsView() {
   <div class="card"><h2>Racer profile</h2><div class="fields">
     <div class="field" style="grid-column:1/-1"><span class="lab">License per category</span><div class="licgrid">${licRows("slic")}</div></div>
     <div class="field"><label for="mm">Max minutes</label><input id="mm" type="number" min="0" data-set="max_minutes" value="${st.max_minutes}"></div>
-    <div class="field"><label for="fw">First week (0 = this week)</label><input id="fw" type="number" min="0" max="12" data-set="first_week" value="${st.first_week}"></div>
+    <div class="field"><label for="fw">First ${UNIT.toLowerCase()} (0 = ${DAYS ? "today" : "this week"})</label><input id="fw" type="number" min="0" max="${N}" data-set="first_week" value="${st.first_week}"></div>
     <div class="field"><label for="wc">Weight · car</label><input id="wc" type="number" min="0" data-w="car" value="${w.car}"></div>
     <div class="field"><label for="ws">Weight · series</label><input id="ws" type="number" min="0" data-w="series" value="${w.series}"></div>
     <div class="field"><label for="wt">Weight · track</label><input id="wt" type="number" min="0" data-w="track" value="${w.track}"></div></div>
@@ -365,7 +365,7 @@ function openDrawer(id, opener) {
   d.innerHTML = `<button class="x" data-close aria-label="Close">×</button>
     <span class="pill ${r.runnable ? "ok" : "warn"}">${r.runnable ? "You can run this" : "Not runnable yet"}</span>
     <h2 id="dtitle">${esc(name)}</h2><div class="hint" style="margin:0">${sponsor ? "by " + esc(sponsor) : ""}</div>
-    <dl class="dl"><dt>Week</dt><dd>${r.wk} · ${dateOf(r.wk)}</dd><dt>Track</dt><dd>${esc(r.base)}${lay ? `<br><span style="color:var(--mute)">${esc(lay)}</span>` : ""}<br><span class="${r.trackOk ? "" : "need"}">${r.trackOk ? "owned" : "not owned"}</span></dd>
+    <dl class="dl"><dt>${UNIT}</dt><dd>${r.wk} · ${dateOf(r.wk)}</dd><dt>Track</dt><dd>${esc(r.base)}${lay ? `<br><span style="color:var(--mute)">${esc(lay)}</span>` : ""}<br><span class="${r.trackOk ? "" : "need"}">${r.trackOk ? "owned" : "not owned"}</span></dd>
     <dt>Length</dt><dd>${esc(r.len)}</dd><dt>Class</dt><dd><span class="cls ${r.cls}">${r.cls}</span> &nbsp;min licence ${esc(r.lic)}</dd><dt>Category</dt><dd>${esc(r.cat)}</dd></dl>
     <h2>Score ${r.score}</h2>${bars}
     <h2 style="margin-top:22px">Cars</h2><ul class="carlist">${[...r.cars].sort((a, b) => myCars.has(b) - myCars.has(a)).map(c => `<li class="${myCars.has(c) ? "own" : ""}">${esc(c)}<span class="tag">${myCars.has(c) ? "owned" : "not owned"}${tier("cars", c) ? " · " + (tier("cars", c) === 2 ? "preferred" : "ok") : ""}</span></li>`).join("")}</ul>`;
@@ -390,9 +390,9 @@ function render() {
   const fk = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fk || (document.activeElement.dataset.add ? "add:" + document.activeElement.dataset.add : "") : "";
   const cw = $("#calwrap"), pos = cw ? [cw.scrollLeft, cw.scrollTop] : null, sy = window.scrollY;
   $("#tabs").innerHTML = TABS.map(([id, l]) => `<button class="tab" data-tab="${id}" ${view === id ? 'aria-current="page"' : ""}>${l}</button>`).join("");
-  const st = S.prefs.settings, fw = st.first_week || CUR;
+  const st = S.prefs.settings, fw = (st.first_week <= N && st.first_week) || CUR;
   $("#season").innerHTML = `<span class="sn">${esc(D.season)}</span>
-    <label class="sel hot"><span class="k">Week</span><span class="v">${fw}${fw === CUR ? " · now" : ""}</span><select data-fk="topWeek" data-topweek aria-label="Start week">${Array.from({ length: 12 }, (_, i) => i + 1).map(w => `<option value="${w}" ${w === fw ? "selected" : ""}>${w}${w === CUR ? " · now" : ""}</option>`).join("")}</select></label>
+    <label class="sel hot"><span class="k">${UNIT}</span><span class="v">${fw}${fw === CUR ? " · now" : ""}</span><select data-fk="topWeek" data-topweek aria-label="Start week">${Array.from({ length: N }, (_, i) => i + 1).map(w => `<option value="${w}" ${w === fw ? "selected" : ""}>${w}${w === CUR ? " · now" : ""}</option>`).join("")}</select></label>
     ${licPop()}`;
   $("#app").innerHTML = view === "settings" ? settingsView() : view === "buy" ? buyView() : view === "garage" ? garageView() : view === "coverage" ? coverageView() : calendarView();
   const n = $("#calwrap"); if (n && pos) { n.scrollLeft = pos[0]; n.scrollTop = pos[1]; }
