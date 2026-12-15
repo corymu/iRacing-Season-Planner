@@ -192,7 +192,7 @@ function calGrid(rows) {
   const order = [...by.keys()].sort((a, b) => catOrder(by.get(a)[0].cat) - catOrder(by.get(b)[0].cat) || Math.max(...by.get(b).map(r => r.score)) - Math.max(...by.get(a).map(r => r.score)) || a.localeCompare(b));
   if (!order.length) return `<div class="none empty-state"><div>No races match these filters.<br><button class="btn" data-clear>Clear filters</button></div></div>`;
   let h = `<div class="cal ${weeks.length === 1 ? "one" : ""}" style="--n:${weeks.length}"><div class="corner lbl">Series · ${order.length}</div>`;
-  for (const w of weeks) h += `<button class="ch ${w === CUR ? "now" : ""}" data-week="${F.week ? 0 : w}" title="${F.week ? "Back to all " + UNIT.toLowerCase() + "s" : "Show only " + UNIT.toLowerCase() + " " + w}" aria-label="${F.week ? "Back to all " + UNIT.toLowerCase() + "s" : "Show only " + UNIT.toLowerCase() + " " + w}"><b>${DAYS ? "DAY" : "WK"} ${w}</b>${dateOf(w)}${w === CUR ? ' <span class="pill hot">now</span>' : ""}<span class="go">${F.week ? "← all ${UNIT.toLowerCase()}s" : "focus →"}</span></button>`;
+  for (const w of weeks) h += `<button class="ch ${w === CUR ? "now" : ""}" data-week="${F.week ? 0 : w}" title="${F.week ? "Back to all " + UNIT.toLowerCase() + "s" : "Show only " + UNIT.toLowerCase() + " " + w}" aria-label="${F.week ? "Back to all " + UNIT.toLowerCase() + "s" : "Show only " + UNIT.toLowerCase() + " " + w}"><b>${DAYS ? "DAY" : "WK"} ${w}</b>${dateOf(w)}${w === CUR ? ' <span class="pill hot">now</span>' : ""}<span class="go">${F.week ? "← all " + UNIT.toLowerCase() + "s" : "focus →"}</span></button>`;
   let lastCat = null;
   for (const s of order) {
     const list = by.get(s), [name, sponsor] = splitSeries(s), cat = list[0].cat, col = catColor(cat);
