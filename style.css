@@ -31,7 +31,7 @@ a{color:inherit}
 .pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);font:500 11px var(--mono);letter-spacing:.04em;text-transform:uppercase}
 .pill.hot{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 
-main{padding:20px 24px 60px;max-width:1800px;margin:0 auto;outline:0}
+main{padding:20px 24px 24px;max-width:1800px;margin:0 auto;outline:0}
 h1{font-size:30px;letter-spacing:-.02em;margin:0 0 4px}
 h2{font-size:15px;margin:0 0 12px;letter-spacing:-.01em}
 .sub{color:var(--mute);margin:0 0 18px;max-width:70ch}
@@ -60,7 +60,7 @@ h2{font-size:15px;margin:0 0 12px;letter-spacing:-.01em}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 
 /* calendar grid */
-.calwrap{overflow:auto;max-height:calc(100vh - 290px);min-height:420px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg)}
+.calwrap{overflow:auto;max-height:calc(100vh - 290px);border:1px solid var(--line);border-radius:var(--r);background:var(--bg)}
 .cal{background:var(--line);display:grid;grid-template-columns:260px repeat(var(--n),minmax(230px,1fr));gap:1px;width:100%;min-width:calc(260px + var(--n) * 231px)}
 .ch,.rl,.corner{background:var(--panel)}
 .corner{position:sticky;left:0;top:0;z-index:5;padding:12px 14px;color:var(--dim)}
