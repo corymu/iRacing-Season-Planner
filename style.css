@@ -308,3 +308,8 @@ button.ch:hover .go,button.ch:focus-visible .go{color:var(--ink)}
 .chipset{flex-wrap:wrap}
 .cell .car,.cell .trk{display:block;overflow-wrap:anywhere}.cell .car{max-height:2.5em;overflow:hidden}
 .cell .car{max-height:none;overflow:visible;-webkit-line-clamp:unset}
+.cal .rl{padding-right:40px}
+.fav{position:absolute;top:6px;right:6px;width:32px;height:32px;background:none;border:0;border-radius:8px;color:var(--dim);font-size:18px;line-height:1}
+.fav:hover{color:var(--ink)}
+.fav[aria-pressed=true]{color:#ffb020}
+.fc:disabled{opacity:.45;pointer-events:none}

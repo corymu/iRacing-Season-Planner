@@ -4,11 +4,13 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clone = o => JSON.parse(JSON.stringify(o));
 const pad = n => String(n).padStart(2, "0");
+const favKey = s => s.replace(/ - \d{4} Season.*$/, ""); // favorites must survive a season rollover
 
 /* ---------- state ---------- */
 function normalize(v) {
   v.owned = v.owned || {}; v.owned.cars = v.owned.cars || []; v.owned.tracks = v.owned.tracks || [];
   v.prefs = v.prefs || {};
+  v.favs = v.favs || []; // favorited series, by favKey
   for (const k of ["cars", "series", "tracks"]) { v.prefs[k] = v.prefs[k] || {}; for (const t of ["preferred", "ok"]) v.prefs[k][t] = v.prefs[k][t] || []; }
   v.prefs.settings = Object.assign({ categories: [], license: "C", max_minutes: 120, coverage_classes: [], first_week: 0, exclude_series_keywords: [], exclude_car_keywords: [] }, v.prefs.settings);
   v.prefs.weights = Object.assign({ car: 4, series: 2, track: 1 }, v.prefs.weights);
@@ -19,7 +21,7 @@ function normalize(v) {
 function load() { try { const v = JSON.parse(localStorage.getItem(KEY)); if (v && v.prefs && v.owned) return normalize(v); } catch (e) {} return normalize({ owned: clone(D.owned), prefs: clone(D.prefs) }); }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 let S = load();
-const F = { q: "", cls: [], cats: [], week: 0, liked: false, mode: "garage" };
+const F = { q: "", cls: [], cats: [], week: 0, liked: false, favs: false, mode: "garage" };
 const CATCOL = { "Sports Car": "#ffb020", "Formula Car": "#2fd4c4", "Oval": "#ff6b6b", "Dirt Oval": "#c98f5e", "Dirt Road": "#9bd34a", "Unranked": "#8b97a4" };
 const catColor = c => CATCOL[c] || "#8b97a4";
 let view = "calendar", LIC_OPEN = false;
@@ -170,7 +172,7 @@ const layout = r => r.track.includes(" - ") ? r.track.split(" - ").slice(1).join
 function filtered() {
   const q = F.q.trim().toLowerCase();
   return items.filter(r => (F.mode === "all" || r.runnable)
-    && (!F.week || r.wk === F.week) && (!F.cats.length || F.cats.includes(r.cat)) && (!F.cls.length || F.cls.includes(r.cls)) && (!F.liked || r.score > 0)
+    && (!F.week || r.wk === F.week) && (!F.cats.length || F.cats.includes(r.cat)) && (!F.cls.length || F.cls.includes(r.cls)) && (!F.liked || r.score > 0) && (!F.favs || S.favs.includes(favKey(r.series)))
     && (!q || (r.series + " " + r.track + " " + r.cars.join(" ")).toLowerCase().includes(q)));
 }
 
@@ -201,7 +203,8 @@ function calGrid(rows) {
       const inCat = order.filter(x => by.get(x)[0].cat === cat);
       h += `<div class="catband" style="--c:${col}"><div class="cb-in"><i></i><b>${esc(cat)}</b><span>${inCat.length} series · ${inCat.reduce((n, x) => n + by.get(x).length, 0)} races</span></div></div>`;
     }
-    h += `<div class="rl" style="--c:${col}"><strong>${esc(name)}</strong>${sponsor ? `<small>by ${esc(sponsor)}</small>` : ""}<div class="tags"><span class="cls ${list[0].cls}">${list[0].cls}</span></div></div>`;
+    const fav = S.favs.includes(favKey(s));
+    h += `<div class="rl" style="--c:${col}"><button class="fav" data-fk="fav${esc(s)}" data-fav="${esc(favKey(s))}" aria-pressed="${fav}" aria-label="Favorite ${esc(name)}" title="${fav ? "Remove from favorites" : "Add to favorites"}">${fav ? "★" : "☆"}</button><strong>${esc(name)}</strong>${sponsor ? `<small>by ${esc(sponsor)}</small>` : ""}<div class="tags"><span class="cls ${list[0].cls}">${list[0].cls}</span></div></div>`;
     for (const w of weeks) {
       const hit = list.filter(r => r.wk === w);
       h += `<div class="slot ${hit.length ? "" : "empty"}">${hit.map(cellHTML).join("")}</div>`;
@@ -233,6 +236,7 @@ function calendarView() {
     <div class="chipset" role="group" aria-label="Category">${S.prefs.settings.categories.map(c => `<button class="fc cat" style="--c:${catColor(c)}" data-fk="cat${esc(c)}" data-cat="${esc(c)}" aria-pressed="${F.cats.includes(c)}"><i></i>${esc(c)} <span>${items.filter(r => r.cat === c && (F.mode === "all" || r.runnable)).length}</span></button>`).join("")}</div>
     <div class="chipset" role="group" aria-label="Class">${[...CLASSES].filter(c => CLASSES.indexOf(c) <= CLASSES.indexOf(maxLic())).map(c => `<button class="fc" data-fk="cls${c}" data-cls="${c}" aria-pressed="${F.cls.includes(c)}">${c}</button>`).join("")}</div>
     <button class="fc" data-fk="liked" data-liked aria-pressed="${F.liked}">Liked only</button>
+    <button class="fc" data-fk="favs" data-favs aria-pressed="${F.favs}" ${S.favs.length ? "" : `disabled title="Star a series in the calendar first"`}>★ Favorites ${S.favs.length}</button>
     <div class="seg" role="group" aria-label="Which races"><button data-fk="m1" data-mode="garage" aria-pressed="${F.mode === "garage"}">My garage</button><button data-fk="m2" data-mode="all" aria-pressed="${F.mode === "all"}">All eligible</button></div>
     <div class="legend"><span><i style="background:var(--g)"></i>2+ preferred</span><span><i style="background:var(--b)"></i>1 preferred</span><span><i style="background:var(--line)"></i>runnable</span></div>
   </div>
@@ -418,11 +422,13 @@ document.addEventListener("click", e => {
   else if (d.gall != null || d.gnone != null) { const on = d.gall != null, cat = on ? d.gall : d.gnone; garageItems().filter(it => it.cat === cat).forEach(it => setOwn(G.kind, it.name, on)); gRefresh(); }
   else if (t.hasAttribute("data-goto")) { view = d.goto; location.hash = d.goto; render(); window.scrollTo(0, 0); }
   else if (t.hasAttribute("data-showall")) { F.mode = "all"; render(); }
-  else if (t.hasAttribute("data-clear")) { F.q = ""; F.week = 0; F.cls = []; F.cats = []; F.liked = false; render(); }
+  else if (t.hasAttribute("data-clear")) { F.q = ""; F.week = 0; F.cls = []; F.cats = []; F.liked = false; F.favs = false; render(); }
   else if (d.week != null) { F.week = +d.week; render(); }
   else if (d.cat) { F.cats = F.cats.includes(d.cat) ? F.cats.filter(c => c !== d.cat) : [...F.cats, d.cat]; render(); }
   else if (d.cls) { F.cls = F.cls.includes(d.cls) ? F.cls.filter(c => c !== d.cls) : [...F.cls, d.cls]; render(); }
   else if (t.hasAttribute("data-liked")) { F.liked = !F.liked; render(); }
+  else if (t.hasAttribute("data-favs")) { F.favs = !F.favs; render(); }
+  else if (d.fav) { S.favs = S.favs.includes(d.fav) ? S.favs.filter(s => s !== d.fav) : [...S.favs, d.fav]; if (!S.favs.length) F.favs = false; save(); render(); }
   else if (d.mode) { F.mode = d.mode; render(); }
   else if (d.rm) { listRef(d.rm).splice(+d.i, 1); changed(); }
   else if (d.export) download(d.export === "prefs" ? "preferences.toml" : "owned.toml", d.export === "prefs" ? tomlPrefs() : tomlOwned());
